@@ -562,6 +562,18 @@ namespace VNTextPatch.Shared.Scripts.Ethornell
                 { 0x045C, "" },
                 { 0x045D, "" },
                 { 0x045E, "" },
+                // Tsumugi: opcodes the v0.0.41 table lacks. They appear in Happy Weekend and Triple Pairing, and
+                // without them Disassemble() throws KeyNotFoundException on any script that uses one. All six take no
+                // operands, established by re-implementing Disassemble (including the
+                // _largestCodeAddressOperandEncountered end-of-code rule and the five specialized readers, which
+                // consume no operands except 0x0003) and walking all 331 scripts in both games to their 0x001B/0x00F4
+                // terminator: 303 of 331 walked clean before, 331 of 331 after.
+                { 0x0462, "" },
+                { 0x0463, "" },
+                { 0x0464, "" },
+                { 0x0468, "" },
+                { 0x0469, "" },
+                { 0x04B0, "" },
                 { 0x0480, "" },
                 { 0x0481, "" },
                 { 0x0482, "" },
