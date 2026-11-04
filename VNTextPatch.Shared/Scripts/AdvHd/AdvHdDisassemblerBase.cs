@@ -12,13 +12,15 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
     {
         private readonly Stream _stream;
         private readonly BinaryReader _reader;
+        private readonly bool _wideStrings;
         private readonly Dictionary<byte, string> _operandTemplates;
         private readonly Dictionary<byte, Action<List<object>>> _opcodeHandlers;
 
-        protected AdvHdDisassemblerBase(Stream stream, Dictionary<byte, string> operandTemplates)
+        protected AdvHdDisassemblerBase(Stream stream, Dictionary<byte, string> operandTemplates, bool wideStrings)
         {
             _stream = stream;
             _reader = new BinaryReader(stream);
+            _wideStrings = wideStrings;
             _operandTemplates = operandTemplates;
             _opcodeHandlers = new Dictionary<byte, Action<List<object>>>
                               {
@@ -71,7 +73,9 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
                 case Range range:
                     long position = _stream.Position;
                     _stream.Position = range.Offset;
-                    string str = _reader.ReadZeroTerminatedSjisString();
+                    string str = _wideStrings
+                        ? _reader.ReadZeroTerminatedUtf16String()
+                        : _reader.ReadZeroTerminatedSjisString();
                     _stream.Position = position;
                     return "\"" + str + "\"";
 
@@ -188,8 +192,13 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
 
                 case 's':
                 {
+                    // Tsumugi: AdvHD 2.x stores its strings as UTF-16LE instead of cp932. Everything else about the
+                    // script is unchanged, so the encoding is a flag on the disassembler rather than a fourth one.
                     int offset = (int)_stream.Position;
-                    _reader.SkipZeroTerminatedSjisString();
+                    if (_wideStrings)
+                        _reader.SkipZeroTerminatedUtf16String();
+                    else
+                        _reader.SkipZeroTerminatedSjisString();
                     int length = (int)_stream.Position - offset;
                     return new Range(offset, length, ScriptStringType.Internal);
                 }

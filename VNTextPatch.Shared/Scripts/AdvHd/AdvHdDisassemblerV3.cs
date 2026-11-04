@@ -175,8 +175,8 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
                 { 0xFF, "" }
             };
 
-        public AdvHdDisassemblerV3(Stream stream)
-            : base(stream, OperandTemplates)
+        public AdvHdDisassemblerV3(Stream stream, bool wideStrings)
+            : base(stream, OperandTemplates, wideStrings)
         {
         }
     }

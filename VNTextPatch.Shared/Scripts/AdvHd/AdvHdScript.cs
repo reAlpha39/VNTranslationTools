@@ -12,6 +12,7 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
         private static readonly string[] NameControlCodes = { "%LC", "%LF", "%LR" };
 
         private byte[] _data;
+        private bool _wideStrings;
         private readonly List<int> _addressOffsets = new List<int>();
         private readonly List<Range> _textRanges = new List<Range>();
 
@@ -19,12 +20,28 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
         {
             _data = File.ReadAllBytes(location.ToFilePath());
 
+            // Tsumugi: AdvHD 2.x (engine 2.1.x) stores script strings as UTF-16LE where 1.9.x uses cp932. The two are
+            // told apart by trying cp932 first and, only if no disassembler reads it, retrying as UTF-16LE; nothing
+            // else about the script differs, so the encoding is a flag rather than a fourth disassembler.
+            if (TryLoad(false))
+                return;
+            if (TryLoad(true))
+            {
+                _wideStrings = true;
+                return;
+            }
+
+            throw new InvalidDataException("Failed to read file");
+        }
+
+        private bool TryLoad(bool wideStrings)
+        {
             Stream stream = new MemoryStream(_data);
             AdvHdDisassemblerBase[] disassemblers =
                 {
-                    new AdvHdDisassemblerV1(stream),
-                    new AdvHdDisassemblerV2(stream),
-                    new AdvHdDisassemblerV3(stream)
+                    new AdvHdDisassemblerV1(stream, wideStrings),
+                    new AdvHdDisassemblerV2(stream, wideStrings),
+                    new AdvHdDisassemblerV3(stream, wideStrings)
                 };
             foreach (AdvHdDisassemblerBase disassembler in disassemblers)
             {
@@ -42,17 +59,23 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
                 {
                     continue;
                 }
-                return;
+                return true;
             }
+            return false;
+        }
 
-            throw new InvalidDataException("Failed to read file");
+        private string ReadString(Range range)
+        {
+            return _wideStrings
+                ? System.Text.Encoding.Unicode.GetString(_data, range.Offset, range.Length - 2)
+                : StringUtil.SjisEncoding.GetString(_data, range.Offset, range.Length - 1);
         }
 
         public IEnumerable<ScriptString> GetStrings()
         {
             foreach (Range range in _textRanges)
             {
-                string text = StringUtil.SjisEncoding.GetString(_data, range.Offset, range.Length - 1);
+                string text = ReadString(range);
                 text = RemoveControlCodes(text, range.Type);
                 if (!string.IsNullOrWhiteSpace(text))
                     yield return new ScriptString(text, range.Type);
@@ -68,7 +91,7 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
             using IEnumerator<ScriptString> stringEnumerator = strings.GetEnumerator();
             foreach (Range range in _textRanges)
             {
-                string origText = StringUtil.SjisEncoding.GetString(_data, range.Offset, range.Length - 1);
+                string origText = ReadString(range);
                 if (string.IsNullOrWhiteSpace(RemoveControlCodes(origText, range.Type)))
                     continue;
 
@@ -82,7 +105,10 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
                 newText = AddControlCodes(origText, newText, range.Type);
 
                 patcher.CopyUpTo(range.Offset);
-                patcher.ReplaceZeroTerminatedSjisString(newText);
+                if (_wideStrings)
+                    patcher.ReplaceZeroTerminatedUtf16String(newText);
+                else
+                    patcher.ReplaceZeroTerminatedSjisString(newText);
             }
 
             if (stringEnumerator.MoveNext())
