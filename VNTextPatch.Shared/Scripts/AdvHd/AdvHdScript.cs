@@ -1,5 +1,7 @@
 ﻿using System.Collections.Generic;
+using System.Configuration;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using VNTextPatch.Shared.Util;
 
@@ -16,52 +18,90 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
         private readonly List<int> _addressOffsets = new List<int>();
         private readonly List<Range> _textRanges = new List<Range>();
 
+        // Tsumugi: the six readers, in the order Load tries them: cp932 V1, V2, V3, then UTF-16LE V1, V2, V3.
+        private static readonly string[] ReaderNames = { "cp932-1", "cp932-2", "cp932-3", "utf16-1", "utf16-2", "utf16-3" };
+
         public void Load(ScriptLocation location)
         {
             _data = File.ReadAllBytes(location.ToFilePath());
 
-            // Tsumugi: AdvHD 2.x (engine 2.1.x) stores script strings as UTF-16LE where 1.9.x uses cp932. The two are
-            // told apart by trying cp932 first and, only if no disassembler reads it, retrying as UTF-16LE; nothing
-            // else about the script differs, so the encoding is a flag rather than a fourth disassembler.
-            if (TryLoad(false))
-                return;
-            if (TryLoad(true))
+            // Tsumugi: AdvHD 2.x (engine 2.1.x) stores script strings as UTF-16LE where 1.9.x uses cp932, so the string
+            // width is a flag on the same three disassemblers. Unpinned (AdvHdReader empty), every reader is tried, the
+            // first that reaches the end of the file is the one used (exactly the order this method always had) and
+            // every one that reached it is reported. AdvHdReader pins one reader: only it is tried.
+            int pinned = PinnedReader();
+            List<int> accepted = new List<int>();
+            for (int reader = 0; reader < ReaderNames.Length; reader++)
             {
-                _wideStrings = true;
-                return;
+                if (pinned >= 0 && reader != pinned)
+                    continue;
+
+                List<int> addressOffsets = new List<int>();
+                List<Range> textRanges = new List<Range>();
+                if (!TryReader(reader >= 3, reader % 3, addressOffsets, textRanges))
+                    continue;
+
+                if (accepted.Count == 0)
+                {
+                    _wideStrings = reader >= 3;
+                    _addressOffsets.Clear();
+                    _addressOffsets.AddRange(addressOffsets);
+                    _textRanges.Clear();
+                    _textRanges.AddRange(textRanges);
+                }
+                accepted.Add(reader);
             }
 
-            throw new InvalidDataException("Failed to read file");
+            if (accepted.Count == 0)
+                throw new InvalidDataException("Failed to read file");
+
+            System.Console.Out.WriteLine(
+                "AdvHdReaders: " + Path.GetFileName(location.ToFilePath()) +
+                " used=" + ReaderNames[accepted[0]] +
+                " accepted=" + string.Join(",", accepted.Select(r => ReaderNames[r])));
         }
 
-        private bool TryLoad(bool wideStrings)
+        private static int PinnedReader()
+        {
+            string value = ConfigurationManager.AppSettings["AdvHdReader"];
+            if (string.IsNullOrWhiteSpace(value))
+                return -1;
+
+            int reader = System.Array.IndexOf(ReaderNames, value.Trim());
+            if (reader < 0)
+                throw new InvalidDataException(
+                    "Invalid AdvHdReader value '" + value + "'; valid values are " + string.Join(", ", ReaderNames) + " (or empty)");
+            return reader;
+        }
+
+        private bool TryReader(bool wideStrings, int version, List<int> addressOffsets, List<Range> textRanges)
         {
             Stream stream = new MemoryStream(_data);
-            AdvHdDisassemblerBase[] disassemblers =
-                {
-                    new AdvHdDisassemblerV1(stream, wideStrings),
-                    new AdvHdDisassemblerV2(stream, wideStrings),
-                    new AdvHdDisassemblerV3(stream, wideStrings)
-                };
-            foreach (AdvHdDisassemblerBase disassembler in disassemblers)
+            AdvHdDisassemblerBase disassembler;
+            switch (version)
             {
-                stream.Position = 0;
-                _addressOffsets.Clear();
-                _textRanges.Clear();
-
-                disassembler.AddressEncountered += o => _addressOffsets.Add(o);
-                disassembler.TextEncountered += r => _textRanges.Add(r);
-                try
-                {
-                    disassembler.Disassemble();
-                }
-                catch
-                {
-                    continue;
-                }
-                return true;
+                case 0:
+                    disassembler = new AdvHdDisassemblerV1(stream, wideStrings);
+                    break;
+                case 1:
+                    disassembler = new AdvHdDisassemblerV2(stream, wideStrings);
+                    break;
+                default:
+                    disassembler = new AdvHdDisassemblerV3(stream, wideStrings);
+                    break;
             }
-            return false;
+
+            disassembler.AddressEncountered += o => addressOffsets.Add(o);
+            disassembler.TextEncountered += r => textRanges.Add(r);
+            try
+            {
+                disassembler.Disassemble();
+            }
+            catch
+            {
+                return false;
+            }
+            return true;
         }
 
         private string ReadString(Range range)
