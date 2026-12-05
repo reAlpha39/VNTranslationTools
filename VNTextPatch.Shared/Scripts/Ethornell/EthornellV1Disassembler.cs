@@ -604,7 +604,15 @@ namespace VNTextPatch.Shared.Scripts.Ethornell
                 { 0x04E8, "" },
                 { 0x04E9, "" },
                 { 0x04EA, "" },
-                { 0x04EB, "" }
+                { 0x04EB, "" },
+                // Tsumugi: opcodes the table lacks that ONE NIGHT AFTER uses: 0x017B and 0x020D in its click
+                // scripts and 0x020D and 0x04B8 in setup. Without them Disassemble() throws KeyNotFoundException on
+                // any script that uses one. All three take no operands, found by searching every operand combination
+                // (none, and 0-4 operands of i/h/c/m/z) for the one that walks the failing script to its
+                // 0x001B/0x00F4 terminator; each guess was then read back with extractlocal and insertlocal.
+                { 0x017B, "" },
+                { 0x020D, "" },
+                { 0x04B8, "" }
             };
 
         private readonly int _codeOffset;
