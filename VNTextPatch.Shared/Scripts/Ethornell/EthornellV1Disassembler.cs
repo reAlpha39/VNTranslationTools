@@ -562,6 +562,18 @@ namespace VNTextPatch.Shared.Scripts.Ethornell
                 { 0x045C, "" },
                 { 0x045D, "" },
                 { 0x045E, "" },
+                // Tsumugi: opcodes the v0.0.41 table lacks. They appear in Happy Weekend and Triple Pairing, and
+                // without them Disassemble() throws KeyNotFoundException on any script that uses one. All six take no
+                // operands, established by re-implementing Disassemble (including the
+                // _largestCodeAddressOperandEncountered end-of-code rule and the five specialized readers, which
+                // consume no operands except 0x0003) and walking all 331 scripts in both games to their 0x001B/0x00F4
+                // terminator: 303 of 331 walked clean before, 331 of 331 after.
+                { 0x0462, "" },
+                { 0x0463, "" },
+                { 0x0464, "" },
+                { 0x0468, "" },
+                { 0x0469, "" },
+                { 0x04B0, "" },
                 { 0x0480, "" },
                 { 0x0481, "" },
                 { 0x0482, "" },
@@ -592,7 +604,15 @@ namespace VNTextPatch.Shared.Scripts.Ethornell
                 { 0x04E8, "" },
                 { 0x04E9, "" },
                 { 0x04EA, "" },
-                { 0x04EB, "" }
+                { 0x04EB, "" },
+                // Tsumugi: opcodes the table lacks that ONE NIGHT AFTER uses: 0x017B and 0x020D in its click
+                // scripts and 0x020D and 0x04B8 in setup. Without them Disassemble() throws KeyNotFoundException on
+                // any script that uses one. All three take no operands, found by searching every operand combination
+                // (none, and 0-4 operands of i/h/c/m/z) for the one that walks the failing script to its
+                // 0x001B/0x00F4 terminator; each guess was then read back with extractlocal and insertlocal.
+                { 0x017B, "" },
+                { 0x020D, "" },
+                { 0x04B8, "" }
             };
 
         private readonly int _codeOffset;
@@ -631,9 +651,21 @@ namespace VNTextPatch.Shared.Scripts.Ethornell
                 int opcode = _reader.ReadInt32();
                 Action specializedReader = _operandReaders.GetOrDefault(opcode);
                 if (specializedReader != null)
+                {
                     specializedReader();
+                }
+                else if (OperandTemplates.TryGetValue(opcode, out string template))
+                {
+                    ReadOperands(template);
+                }
                 else
-                    ReadOperands(OperandTemplates[opcode]);
+                {
+                    // Tsumugi: the dictionary's own KeyNotFoundException names neither the opcode nor where it was, and
+                    // a game whose scripts hold an unknown opcode is the normal way this throws. Naming both turns
+                    // "The given key was not present in the dictionary." into something the import log can report.
+                    int offset = (int)_reader.BaseStream.Position - 4 - CodeOffset;
+                    throw new KeyNotFoundException($"Opcode 0x{opcode:X4} at 0x{offset:X} is not in the operand table");
+                }
 
                 if ((opcode == 0x001B || opcode == 0x00F4) && _largestCodeAddressOperandEncountered < (int)_reader.BaseStream.Position - CodeOffset)
                     break;

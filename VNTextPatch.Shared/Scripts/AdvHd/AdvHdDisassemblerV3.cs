@@ -49,6 +49,7 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
                 { 0x2D, "sb" },
                 { 0x2E, "" },
                 { 0x2F, "shf" },
+                { 0x30, "sf" },
                 { 0x32, "s" },
                 { 0x33, "ssbb" },
                 { 0x34, "ssbb" },
@@ -148,6 +149,11 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
                 { 0x9D, "s" },
                 { 0x9E, "sb" },
                 { 0x9F, "sb" },
+                // Tsumugi: 0xAF and 0xB0 are in 虜ノ桜 (engine 2.1.x), once each, in T26_s1_15 and T26_s4_05. 0xB0
+                // has 0x4B's shape and 0xAF is the same without its string, the way 0x96 is 0x45 without its string.
+                // Measured: all 151 Scn.arc scripts then disassemble to the end. No field can be a jump address.
+                { 0xAF, "hhffff" },
+                { 0xB0, "shhffff" },
                 { 0xC8, "" },
                 { 0xC9, "sshhhh" },
                 { 0xCA, "ss" },
@@ -175,8 +181,8 @@ namespace VNTextPatch.Shared.Scripts.AdvHd
                 { 0xFF, "" }
             };
 
-        public AdvHdDisassemblerV3(Stream stream)
-            : base(stream, OperandTemplates)
+        public AdvHdDisassemblerV3(Stream stream, bool wideStrings)
+            : base(stream, OperandTemplates, wideStrings)
         {
         }
     }
