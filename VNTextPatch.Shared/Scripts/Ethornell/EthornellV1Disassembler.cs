@@ -651,9 +651,21 @@ namespace VNTextPatch.Shared.Scripts.Ethornell
                 int opcode = _reader.ReadInt32();
                 Action specializedReader = _operandReaders.GetOrDefault(opcode);
                 if (specializedReader != null)
+                {
                     specializedReader();
+                }
+                else if (OperandTemplates.TryGetValue(opcode, out string template))
+                {
+                    ReadOperands(template);
+                }
                 else
-                    ReadOperands(OperandTemplates[opcode]);
+                {
+                    // Tsumugi: the dictionary's own KeyNotFoundException names neither the opcode nor where it was, and
+                    // a game whose scripts hold an unknown opcode is the normal way this throws. Naming both turns
+                    // "The given key was not present in the dictionary." into something the import log can report.
+                    int offset = (int)_reader.BaseStream.Position - 4 - CodeOffset;
+                    throw new KeyNotFoundException($"Opcode 0x{opcode:X4} at 0x{offset:X} is not in the operand table");
+                }
 
                 if ((opcode == 0x001B || opcode == 0x00F4) && _largestCodeAddressOperandEncountered < (int)_reader.BaseStream.Position - CodeOffset)
                     break;
